@@ -3,6 +3,7 @@
 // Shard size = max(ceil(totalBytes * maxRatio), minBytes), default max(20%, 20 KB), with line/slice overlap.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isMainModule } from "./platform.mjs";
 
 function optionValue(flag, fallback = null) {
   const idx = process.argv.indexOf(flag);
@@ -139,7 +140,7 @@ export function buildHunterShards(inputDir, outDir, opts = {}) {
   return manifest;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const inputDir = optionValue("--input-dir");
   const outDir = optionValue("--out-dir");
   if (!inputDir || !outDir) {
