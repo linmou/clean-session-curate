@@ -165,6 +165,25 @@ function redactBase64Secrets(text) {
   });
 }
 
+// Replacing one character everywhere corrupts ordinary text (a surname such as 王 is also in 国王), so single
+// letters need an explicit per-term opt-in. Skips are reported as counts only: never echo a sensitive literal.
+function usableTerms(terms) {
+  let single = 0;
+  let malformed = 0;
+  const usable = terms.filter((term) => {
+    if (typeof term?.literal !== "string" || !term.literal.trim()) {
+      malformed += 1;
+      return false;
+    }
+    if ([...term.literal].length > 1 || (term.allowSingleCharacter === true && /^[\p{L}\p{N}]$/u.test(term.literal))) return true;
+    single += 1;
+    return false;
+  });
+  if (single) process.stderr.write(`Warning: ${single} single-character term(s) not applied. Use longer literals with context (surname plus title), or set "allowSingleCharacter": true on a letter to replace it everywhere.\n`);
+  if (malformed) process.stderr.write(`Warning: ${malformed} malformed term(s) not applied. Each term needs a non-empty "literal" string.\n`);
+  return usable;
+}
+
 function anonymizeAndScrub(jsonlContent, profile, extraTerms = []) {
   const pathMap = new Map();
   let counter = 1;
@@ -198,8 +217,7 @@ function anonymizeAndScrub(jsonlContent, profile, extraTerms = []) {
 
   const stage2Rules = buildStage2Rules(profile);
   // Append Agent Privacy Hunter literal terms (longest-first to avoid partial replacement collisions)
-  const sortedTerms = [...(extraTerms ?? [])]
-    .filter((t) => t && typeof t.literal === "string" && t.literal.length >= 2)
+  const sortedTerms = usableTerms(extraTerms)
     .sort((a, b) => b.literal.length - a.literal.length);
   for (const t of sortedTerms) {
     const flags = t.caseSensitive ? "g" : "gi";

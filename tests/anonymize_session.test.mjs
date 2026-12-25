@@ -1,6 +1,6 @@
 // Tests scripts/anonymize_session.mjs for URL preservation, array-path masking, strict URI/email ordering, and Stage-2 redaction.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -248,4 +248,45 @@ test("strips session-owner/UUIDs, redacts Holdout deterministic classes, and app
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+function applyTerms(content, terms) {
+  const work = mkdtempSync(join(tmpdir(), "session-curate-short-terms-"));
+  try {
+    const paths = ["in.jsonl", "out.jsonl", "terms.json"].map((name) => join(work, name));
+    writeFileSync(paths[0], `${JSON.stringify({ type: "user", message: { content } })}\n`);
+    writeFileSync(paths[2], JSON.stringify({ terms }));
+    const result = spawnSync(process.execPath, [script, "--input", paths[0], "--output", paths[1], "--terms", paths[2]], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return { text: JSON.parse(readFileSync(paths[1], "utf8")).message.content, stderr: result.stderr, stdout: result.stdout };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+test("warns about skipped single-character terms without echoing them or corrupting ordinary text", () => {
+  // U+20BB7 is one character but two UTF-16 units.
+  const { text, stderr, stdout } = applyTerms("王老师在国王路，𠮷也在", [
+    { literal: "王", replacement: "[REDACTED_PERSON]" },
+    { literal: "𠮷", replacement: "[REDACTED_PERSON]" },
+    { literal: "", replacement: "x" },
+    { replacement: "y" },
+  ]);
+  assert.equal(text, "王老师在国王路，𠮷也在");
+  assert.match(stderr, /2 single-character term\(s\) not applied/);
+  assert.match(stderr, /2 malformed term\(s\) not applied/);
+  assert.doesNotMatch(stderr + stdout, /王|𠮷/);
+});
+
+test("applies longer contextual terms silently and single characters only after an explicit opt-in", () => {
+  const contextual = applyTerms("王老师在国王路", [{ literal: "王老师", replacement: "[REDACTED_PERSON]" }]);
+  assert.equal(contextual.text, "[REDACTED_PERSON]在国王路");
+  assert.equal(contextual.stderr, "");
+  const optedIn = applyTerms("问王，再问Q和FAQ", [
+    { literal: "王", replacement: "[REDACTED_PERSON]", allowSingleCharacter: true },
+    { literal: "Q", replacement: "[X]", allowSingleCharacter: true },
+    { literal: "，", replacement: "[X]", allowSingleCharacter: true },
+  ]);
+  assert.equal(optedIn.text, "问[REDACTED_PERSON]，再问[X]和FAQ");
+  assert.match(optedIn.stderr, /1 single-character term\(s\) not applied/);
 });
