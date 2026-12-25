@@ -22,7 +22,7 @@ syncBuiltinESMExports();
 `);
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    delete env.CI;
+    delete env.GITHUB_ACTIONS;
     const path = fileURLToPath(new URL(`./${suite}`, import.meta.url));
     return spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, "--test-reporter", "tap", path], { encoding: "utf8", env, maxBuffer: 64 * 1024 * 1024 });
   } finally {

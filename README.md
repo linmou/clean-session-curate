@@ -19,7 +19,7 @@
 
 ## 使用 AI 智能体一句话安装
 
-只需将下面这段话复制给 Codex、Claude Code 或 OpenCode，智能体会自动安装这个 skill。仓库将以 `clean-session-curate` 名称克隆到文档规定的用户级技能目录，并运行 `npm run build`。这一个命令会检查环境、在需要时自动安装锁定的仓库本地 Capsule 依赖，并运行全部测试。无需独立安装器或二进制文件。
+只需将下面这段话复制给 Codex、Claude Code 或 OpenCode，智能体会自动安装这个 skill。仓库将以 `clean-session-curate` 名称克隆到文档规定的用户级技能目录，并运行 `npm run build`。这一个命令会检查环境、在需要时自动安装锁定的仓库本地 Capsule 依赖，并运行一次真实流程的冒烟检查和隐私测试。无需独立安装器或二进制文件。
 
 ```text
 从 https://github.com/linmou/clean-session-curate.git 安装这个 skill 到你的用户级 skills 目录，运行构建，并报告它是否已准备就绪。
@@ -71,7 +71,7 @@ Capsule `1.0.0` 没有受支持的界面语言设置。因此，该技能将清�
 npm run build
 ```
 
-这里的“构建”表示准备并验证；它不会创建二进制文件或分发包。测试套件覆盖 Git 可选的环境准备、显式非 Git 目标、原生与 OpenCode 的目标/子目录筛选、Gemini 精确哈希、无效目标错误、原始文件不变性、JSON/JSONL 路径清理、匿名连续命名、归档成员和归档完整性。GitHub Actions 会在 `ubuntu-latest`、`windows-latest` 和 `macos-latest` 的全新检出中运行这一新手工作流。所有平台都使用同一个已测试命令创建最终归档：
+这里的“构建”表示准备并验证；它不会创建二进制文件或分发包。它会用一段合成会话运行真实的匿名化、分片、路径清理和打包脚本，再运行隐私测试；任何一项失败都不要导出。贡献者还应运行完整的开发测试套件 `npm test`，该套件覆盖 Git 可选的环境准备、显式非 Git 目标、原生与 OpenCode 的目标/子目录筛选、Gemini 精确哈希、无效目标错误、原始文件不变性、JSON/JSONL 路径清理、匿名连续命名、归档成员和归档完整性。GitHub Actions 会在 `ubuntu-latest`、`windows-latest` 和 `macos-latest` 的全新检出中运行这一新手工作流和完整测试套件。所有平台都使用同一个已测试命令创建最终归档：
 
 ```text
 node "<skill-dir>/scripts/package_export.mjs" --root "<target-folder>" --export-dir "<target-folder>/session-export" --output "<target-folder>/session-export.zip"

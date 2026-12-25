@@ -19,7 +19,7 @@ Create a local, anonymized, upload-ready archive of coding-agent sessions that c
 
 ## Install With an AI Agent
 
-Give the following request to Codex, Claude Code, or OpenCode. The agent clones this skill as `clean-session-curate` in the documented user-level skill directory and runs `npm run build`. That command checks the environment, automatically installs the pinned repository-local Capsule dependency when needed, and runs every test. No standalone installer or binary is needed.
+Give the following request to Codex, Claude Code, or OpenCode. The agent clones this skill as `clean-session-curate` in the documented user-level skill directory and runs `npm run build`. That command checks the environment, automatically installs the pinned repository-local Capsule dependency when needed, and runs a runtime smoke check plus the privacy tests. No standalone installer or binary is needed.
 
 ```text
 Install this skill from https://github.com/linmou/clean-session-curate.git in your user-level skills directory, run its build, and report whether it is ready.
@@ -71,7 +71,7 @@ Capsule `1.0.0` has no supported interface-locale option. The skill therefore wr
 npm run build
 ```
 
-Here, “build” means prepare and verify; it does not create a binary or distributable. The test suite covers optional-Git environment preparation, explicit non-Git target selection, native and OpenCode target/descendant filtering, exact Gemini hashing, invalid target errors, raw-source preservation, JSON/JSONL path scrubbing, contiguous anonymous names, archive membership, and archive integrity. GitHub Actions runs this novice workflow from a fresh checkout on `ubuntu-latest`, `windows-latest`, and `macos-latest`. Final archive creation uses the same tested command on every platform:
+Here, “build” means prepare and verify; it does not create a binary or distributable. It runs the real anonymize, chunk, scrub, and package scripts on a synthetic session, then the privacy tests; do not export if any of them fails. Contributors should also run `npm test`, the full development suite. That suite covers optional-Git environment preparation, explicit non-Git target selection, native and OpenCode target/descendant filtering, exact Gemini hashing, invalid target errors, raw-source preservation, JSON/JSONL path scrubbing, contiguous anonymous names, archive membership, and archive integrity. GitHub Actions runs this novice workflow and the full suite from a fresh checkout on `ubuntu-latest`, `windows-latest`, and `macos-latest`. Final archive creation uses the same tested command on every platform:
 
 ```text
 node "<skill-dir>/scripts/package_export.mjs" --root "<target-folder>" --export-dir "<target-folder>/session-export" --output "<target-folder>/session-export.zip"
