@@ -1,38 +1,69 @@
-# Purpose: Verify automatic preparation and the complete suite on supported operating systems.
+# Purpose: Verify automatic preparation, the complete suite, and a full export on supported operating systems.
 name: Test
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+# A new push replaces the running check of the same branch; every commit on main keeps its own result.
+concurrency:
+  group: test-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    # Pull requests from this repository are already covered by the push run of their branch.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.os }}, Node ${{ matrix.node }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Oldest and newest hosted image per system; Node versions are spread out instead of crossed.
+        include:
+          - { os: ubuntu-22.04, node: 20 }
+          - { os: ubuntu-26.04, node: 26 }
+          - { os: macos-15, node: 22 }
+          - { os: macos-26, node: 24 }
+          - { os: windows-2022, node: 20 }
+          - { os: windows-2025, node: 24 }
+          - { os: windows-11-arm, node: 22 }
     runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      # The end-user gate from a fresh checkout, then the full development suite.
-      - run: npm run build
-      - run: npm test
-
-  windows-standard-user:
-    strategy:
-      fail-fast: false
-      matrix:
-        policy: [Restricted, RemoteSigned]
-    runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # The end-user gate from a fresh checkout, the full development suite, then one real export.
+      - run: npm run build
+      - run: npm test
+      - run: node tests/export_e2e.mjs
+
+  windows-standard-user:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.os }}, standard user, ${{ matrix.policy }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, policy: Restricted, node: 20 }
+          - { os: windows-2025, policy: RemoteSigned, node: 26 }
+          # The only hosted image of the client edition people actually use.
+          - { os: windows-11-arm, policy: Restricted, node: 24 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
       - shell: pwsh
         run: .github/scripts/windows_standard_user.ps1 -Source $env:GITHUB_WORKSPACE -Policy ${{ matrix.policy }}
