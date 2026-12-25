@@ -1,11 +1,12 @@
 // Tests scripts/scrub_export_paths.mjs removes repository paths only from exports.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { linkDenial } from "./support.mjs";
 
 const script = fileURLToPath(new URL("../scripts/scrub_export_paths.mjs", import.meta.url));
 
@@ -16,14 +17,15 @@ function stringsAndKeys(value) {
   return Object.entries(value).flatMap(([key, item]) => [key, ...stringsAndKeys(item)]);
 }
 
-test("scrubs repository paths from JSON and JSONL exports without touching raw input", () => {
+test("scrubs repository paths from JSON and JSONL exports without touching raw input", async (t) => {
   const workspace = mkdtempSync(join(tmpdir(), "session-scrub-"));
   const physicalRepo = join(workspace, "repo");
-  const repo = join(workspace, "repo-alias");
+  const aliasRepo = join(workspace, "repo-alias");
   const exportDir = join(workspace, "export");
   const raw = join(workspace, "raw-session.jsonl");
   mkdirSync(physicalRepo);
-  symlinkSync(physicalRepo, repo, process.platform === "win32" ? "junction" : "dir");
+  const aliasDenied = linkDenial(physicalRepo, aliasRepo, "dir");
+  const repo = aliasDenied ? physicalRepo : aliasRepo;
   mkdirSync(exportDir, { recursive: true });
   const canonicalRepo = realpathSync.native(physicalRepo);
   const jsonl = join(exportDir, "codex_001.jsonl");
@@ -45,4 +47,5 @@ test("scrubs repository paths from JSON and JSONL exports without touching raw i
   assert.equal(values.filter((value) => value.includes("/project")).length >= 4, true);
   assert.match(readFileSync(jsonl, "utf8"), /ordinary text/);
   assert.equal(readFileSync(raw, "utf8"), rawContents);
+  await t.test("directory alias", { skip: aliasDenied }, () => assert.notEqual(repo, canonicalRepo));
 });

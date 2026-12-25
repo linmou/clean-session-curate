@@ -42,6 +42,8 @@ function installCapsule(root) {
 
 function writeCommand(directory, name, body) {
   if (process.platform === "win32") {
+    // cmd.exe decodes batch files with the console code page: pass paths through the environment instead.
+    assert.match(body, /^[\x00-\x7f]*$/, "Windows shims must stay ASCII");
     const path = join(directory, `${name}.cmd`);
     writeFileSync(path, `@echo off\r\n${body}\r\n`);
     return path;
@@ -139,7 +141,7 @@ test("default setup uses npm ci with lifecycle scripts disabled and installs Cap
     : spawnSync("sh", ["-c", "command -v npm"], { encoding: "utf8" }).stdout.trim();
   assert.notEqual(npmExecutable, "", "the integration test requires the real npm executable");
   const forwardingCommand = process.platform === "win32"
-    ? `echo %*>"${npmArgs}"\r\ncall "${npmExecutable}" %*`
+    ? `echo %*>"%PREPARE_TEST_NPM_ARGS%"\r\ncall "%PREPARE_TEST_NPM%" %*`
     : `printf '%s\\n' "$@" > "${npmArgs}"\nexec "${npmExecutable}" "$@"`;
   writeCommand(commandDir, "npm", forwardingCommand);
   const packageJson = JSON.parse(readFileSync(packagePath, "utf8"));
@@ -149,7 +151,7 @@ test("default setup uses npm ci with lifecycle scripts disabled and installs Cap
   const result = spawnSync(process.execPath, [isolated.script], {
     cwd: tmpdir(),
     encoding: "utf8",
-    env: { ...process.env, PATH: `${commandDir}${delimiter}${process.env.PATH}` },
+    env: { ...process.env, PATH: `${commandDir}${delimiter}${process.env.PATH}`, PREPARE_TEST_NPM_ARGS: npmArgs, PREPARE_TEST_NPM: npmExecutable },
     timeout: 110_000,
   });
 
@@ -169,13 +171,13 @@ test("missing system prerequisites stop before npm installation", () => {
   const commandDir = mkdtempSync(join(tmpdir(), "prepare-commands-"));
   const npmMarker = join(isolated.root, "npm-ran");
   const npmMarkerCommand = process.platform === "win32"
-    ? `if "%1"=="ci" echo yes>"${npmMarker}"`
+    ? `if "%1"=="ci" echo yes>"%PREPARE_TEST_NPM_MARKER%"`
     : `[ "$1" = "ci" ] && printf yes > "${npmMarker}"\nexit 0`;
   writeCommand(commandDir, "npm", npmMarkerCommand);
   if (process.platform === "win32") cpSync(process.execPath, join(commandDir, "git.exe"));
   else writeCommand(commandDir, "git", "exit 0");
   if (process.platform === "win32") {
-    const result = spawnSync(process.execPath, [isolated.script], { encoding: "utf8", env: { ...process.env, PATH: commandDir } });
+    const result = spawnSync(process.execPath, [isolated.script], { encoding: "utf8", env: { ...process.env, PATH: commandDir, PREPARE_TEST_NPM_MARKER: npmMarker } });
     assert.equal(result.status, 1);
     assert.match(result.stdout, /powershell: missing/i);
     assert.equal(existsSync(npmMarker), false);

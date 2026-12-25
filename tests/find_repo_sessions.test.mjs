@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { linkDenial } from "./support.mjs";
 
 const script = fileURLToPath(new URL("../scripts/find_repo_sessions.mjs", import.meta.url));
 
@@ -26,7 +27,7 @@ function jsonLines(path) {
 }
 
 function fixture() {
-  const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), "session-curate-discovery-")));
+  const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), "session-curate-发现 目录-")));
   const targetPath = join(workspace, "target");
   const nestedPath = join(targetPath, "packages", "api");
   const outsidePath = join(workspace, "outside");
@@ -35,13 +36,14 @@ function fixture() {
   const home = join(workspace, "home");
   mkdirSync(nestedPath, { recursive: true });
   mkdirSync(outsidePath);
-  symlinkSync(targetPath, aliasPath, process.platform === "win32" ? "junction" : "dir");
-  symlinkSync(outsidePath, escapePath, process.platform === "win32" ? "junction" : "dir");
+  const linksDenied = linkDenial(targetPath, aliasPath, "dir") ?? linkDenial(outsidePath, escapePath, "dir");
   const target = realpathSync.native(targetPath);
   const nested = realpathSync.native(nestedPath);
-  const alias = resolve(aliasPath);
-  const escape = resolve(escapePath);
-  return { workspace, target, nested, outside: realpathSync.native(outsidePath), alias, escape, home };
+  const outside = realpathSync.native(outsidePath);
+  // Without links, the alias and escape records degrade to their physical folders, so the same expectations hold.
+  const alias = linksDenied ? target : resolve(aliasPath);
+  const escape = linksDenied ? outside : resolve(escapePath);
+  return { workspace, target, nested, outside, alias, escape, home, linksDenied };
 }
 
 function run(home, target, environment = {}, cwd = target) {
@@ -55,7 +57,7 @@ function runRaw(home, target, environment = {}, cwd = target) {
     cwd,
     encoding: "utf8",
     maxBuffer: 128 * 1024 * 1024,
-    env: { ...process.env, ...environment },
+    env: { ...process.env, OPENCODE_TEST_NODE: process.execPath, ...environment },
   });
 }
 
@@ -103,9 +105,12 @@ else process.stdout.write(process.env.OPENCODE_TEST_ROWS);
 exec "${process.execPath}" "${implementation}" "$@"
 `);
   chmodSync(unixCommand, 0o755);
-  writeFileSync(join(bin, "opencode.cmd"), `@rem Launch the fake OpenCode implementation for discovery integration tests.
-@"${process.execPath}" "${implementation}" %*
-`);
+  // cmd.exe decodes batch files with the console code page, so the shim must not embed paths (which may be non-ASCII).
+  const windowsShim = `@rem Launch the fake OpenCode implementation for discovery integration tests.
+@"%OPENCODE_TEST_NODE%" "%~dp0fake-opencode.mjs" %*
+`;
+  assert.match(windowsShim, /^[\x00-\x7f]*$/, "the Windows shim must stay ASCII");
+  writeFileSync(join(bin, "opencode.cmd"), windowsShim);
   return bin;
 }
 
@@ -124,8 +129,8 @@ printf '%s\\n' "$GIT_TEST_ROOT"
 }
 
 // Tests scripts/find_repo_sessions.mjs for explicit non-Git target ownership, deterministic output, and read-only sources.
-test("discovers exact and descendant sessions for an explicit non-Git target from an unrelated directory", () => {
-  const { workspace, target, nested, outside, alias, escape, home } = fixture();
+test("discovers exact and descendant sessions for an explicit non-Git target from an unrelated directory", async (t) => {
+  const { workspace, target, nested, outside, alias, escape, home, linksDenied } = fixture();
   const unrelatedPath = join(workspace, "caller");
   const sibling = join(workspace, "target-sibling");
   mkdirSync(unrelatedPath);
@@ -224,18 +229,23 @@ test("discovers exact and descendant sessions for an explicit non-Git target fro
     { agent: "opencode", path: database, sessionId: "ses_z" },
   ]);
   assert.equal(output.skipped, 15);
+
+  await t.test("directory alias and link escape", { skip: linksDenied }, () => {
+    assert.notEqual(alias, target);
+    assert.equal(output.sessions.some((session) => session.path === claudeEscape || session.sessionId === "ses_escape"), false);
+  });
 });
 
 // Tests scripts/find_repo_sessions.mjs for required, existing-directory target validation before discovery.
-test("rejects missing, nonexistent, and regular-file targets with clear errors", () => {
+test("rejects missing, nonexistent, and regular-file targets with clear errors", async (t) => {
   const workspace = mkdtempSync(join(tmpdir(), "session-curate-target-errors-"));
   const home = join(workspace, "home");
   const nonexistent = join(workspace, "missing");
   const regularFile = writeSession(workspace, "target.txt", "not a directory");
   const dangling = join(workspace, "dangling");
   const symlinkFile = join(workspace, "file-link");
-  symlinkSync(join(workspace, "missing-target"), dangling, process.platform === "win32" ? "junction" : "dir");
-  symlinkSync(regularFile, symlinkFile, process.platform === "win32" ? "file" : undefined);
+  const danglingDenied = linkDenial(join(workspace, "missing-target"), dangling, "dir");
+  const fileLinkDenied = linkDenial(regularFile, symlinkFile, "file");
 
   const missing = spawnSync(process.execPath, [script, "--home", home], { cwd: workspace, encoding: "utf8" });
   assert.notEqual(missing.status, 0);
@@ -251,13 +261,17 @@ test("rejects missing, nonexistent, and regular-file targets with clear errors",
   assert.match(file.stderr, /target.*not a directory/i);
   assert.match(file.stderr, new RegExp(regularFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
-  const danglingResult = runRaw(home, dangling, {}, workspace);
-  assert.notEqual(danglingResult.status, 0);
-  assert.match(danglingResult.stderr, /target.*does not exist/i);
+  await t.test("dangling directory link", { skip: danglingDenied }, () => {
+    const result = runRaw(home, dangling, {}, workspace);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /target.*does not exist/i);
+  });
 
-  const symlinkFileResult = runRaw(home, symlinkFile, {}, workspace);
-  assert.notEqual(symlinkFileResult.status, 0);
-  assert.match(symlinkFileResult.stderr, /target.*not a directory/i);
+  await t.test("symlink to a regular file", { skip: fileLinkDenied }, () => {
+    const result = runRaw(home, symlinkFile, {}, workspace);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /target.*not a directory/i);
+  });
 });
 
 test("discovers target-folder OpenCode sessions through its read-only database CLI", () => {
