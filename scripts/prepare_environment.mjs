@@ -43,6 +43,7 @@ function checkSystem() {
   if (process.platform === "win32") {
     checks.push(report("powershell", commandWorks("powershell.exe", [
       "-NoProfile",
+      "-ExecutionPolicy", "Bypass", // as in package_export.mjs; affects this process only
       "-Command",
       "if (Get-Command Compress-Archive -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }",
     ])));

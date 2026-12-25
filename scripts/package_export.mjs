@@ -59,8 +59,10 @@ function validatedMembers(exportDir, root) {
   return [...exports, "manifest.json"];
 }
 
+// Windows' default Restricted policy blocks the script module behind Compress-Archive. Bypass applies to this
+// process only, which runs fixed commands and no script files.
 function powershell(command, environment, cwd) {
-  return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+  return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], {
     cwd,
     encoding: "utf8",
     env: { ...process.env, ...environment },

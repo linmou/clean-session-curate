@@ -43,6 +43,7 @@ Copy-Item "$stage\export_e2e.mjs" "$skill\tests\export_e2e.mjs" -Force
 Set-Location $skill
 node -e "try{fs.symlinkSync('package.json','probe-link');fs.unlinkSync('probe-link');console.log('symlink: allowed')}catch(e){console.log('symlink: '+e.code)}" *> "$stage\link.txt"
 "account=$env:USERNAME home=$home0 admin=$admin policy=$(powershell.exe -NoProfile -Command Get-ExecutionPolicy) $(Get-Content "$stage\link.txt")" | Out-File $log -Encoding utf8
+"diagnostic: $(powershell.exe -NoProfile -Command 'try { Import-Module Microsoft.PowerShell.Archive -ErrorAction Stop; \"archive module loads\" } catch { $_.FullyQualifiedErrorId }')" | Out-File $log -Append -Encoding utf8
 "=== npm run build" | Out-File $log -Append -Encoding utf8
 npm.cmd run build 2>&1 | Out-File $log -Append -Encoding utf8
 $build = $LASTEXITCODE
@@ -58,6 +59,6 @@ $credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
 $process = Start-Process (Get-Command pwsh).Source -Credential $credential -LoadUserProfile -WorkingDirectory $stage -PassThru -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$stage\inner.ps1"
 if (-not $process.WaitForExit(300000)) { $process.Kill($true); Get-Content "$stage\log.txt" -ErrorAction SilentlyContinue; throw "Timed out." }
 $log = Get-Content "$stage\log.txt" -Encoding utf8
-$log | Where-Object { $_ -match "^(account=|===|RESULT|not ok|# (tests|pass|fail|skipped)|smoke|environment|capsule|powershell|node:|npm:|ok - |FAIL|e2e|Warning)|EPERM|EACCES|EIO|SKIP" } | Write-Host
+$log | Where-Object { $_ -match "^(account=|diagnostic|===|RESULT|not ok|# (tests|pass|fail|skipped)|smoke|environment|capsule|powershell|node:|npm:|ok - |FAIL|e2e|Warning)|EPERM|EACCES|EIO|SKIP" } | Write-Host
 if ($log[0] -notmatch "admin=False" -or $log[0] -notmatch "symlink: EPERM" -or $log[0] -notmatch "policy=Restricted") { throw "The restricted environment was not reproduced: $($log[0])" }
 if ($log[-1] -ne "RESULT build=0 e2e=0") { throw "Failed as a standard user: $($log[-1])" }
