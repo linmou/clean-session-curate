@@ -1,8 +1,8 @@
 # Runs the export gate and an end-to-end export as a non-administrator with a Chinese account name, without
-# symlink rights and with the default (Restricted) Windows PowerShell policy. The hosted runner itself is an
+# symlink rights and, by default, under the Restricted Windows PowerShell policy. The hosted runner itself is an
 # English-named administrator, so the ordinary test job cannot see problems that depend on any of these.
 # For disposable CI machines only: it creates an account and changes machine settings.
-param([Parameter(Mandatory)][string]$Source, [string]$Label = "current")
+param([Parameter(Mandatory)][string]$Source, [string]$Label = "current", [string]$Policy = "Restricted")
 $ErrorActionPreference = "Stop"
 if (-not $env:GITHUB_ACTIONS) { throw "CI only." }
 
@@ -14,7 +14,7 @@ if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) { Set-LocalUser -Na
 else { New-LocalUser -Name $name -Password $password | Out-Null; Add-LocalGroupMember -SID "S-1-5-32-545" -Member $name }
 
 reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 0 | Out-Null
-powershell.exe -NoProfile -Command "Set-ExecutionPolicy Restricted -Scope LocalMachine -Force -ErrorAction SilentlyContinue"
+powershell.exe -NoProfile -Command "Set-ExecutionPolicy $Policy -Scope LocalMachine -Force -ErrorAction SilentlyContinue"
 
 $stage = "C:\stage-$Label"
 New-Item -ItemType Directory -Force "$stage\skill" | Out-Null
@@ -43,7 +43,6 @@ Copy-Item "$stage\export_e2e.mjs" "$skill\tests\export_e2e.mjs" -Force
 Set-Location $skill
 node -e "try{fs.symlinkSync('package.json','probe-link');fs.unlinkSync('probe-link');console.log('symlink: allowed')}catch(e){console.log('symlink: '+e.code)}" *> "$stage\link.txt"
 "account=$env:USERNAME home=$home0 admin=$admin policy=$(powershell.exe -NoProfile -Command Get-ExecutionPolicy) $(Get-Content "$stage\link.txt")" | Out-File $log -Encoding utf8
-"diagnostic: $(powershell.exe -NoProfile -Command 'try { Import-Module Microsoft.PowerShell.Archive -ErrorAction Stop; \"archive module loads\" } catch { $_.FullyQualifiedErrorId }')" | Out-File $log -Append -Encoding utf8
 "=== npm run build" | Out-File $log -Append -Encoding utf8
 npm.cmd run build 2>&1 | Out-File $log -Append -Encoding utf8
 $build = $LASTEXITCODE
@@ -59,6 +58,6 @@ $credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
 $process = Start-Process (Get-Command pwsh).Source -Credential $credential -LoadUserProfile -WorkingDirectory $stage -PassThru -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$stage\inner.ps1"
 if (-not $process.WaitForExit(300000)) { $process.Kill($true); Get-Content "$stage\log.txt" -ErrorAction SilentlyContinue; throw "Timed out." }
 $log = Get-Content "$stage\log.txt" -Encoding utf8
-$log | Where-Object { $_ -match "^(account=|diagnostic|===|RESULT|not ok|# (tests|pass|fail|skipped)|smoke|environment|capsule|powershell|node:|npm:|ok - |FAIL|e2e|Warning)|EPERM|EACCES|EIO|SKIP" } | Write-Host
-if ($log[0] -notmatch "admin=False" -or $log[0] -notmatch "symlink: EPERM" -or $log[0] -notmatch "policy=Restricted") { throw "The restricted environment was not reproduced: $($log[0])" }
+$log | Where-Object { $_ -match "^(account=|===|RESULT|not ok|# (tests|pass|fail|skipped)|smoke|environment|capsule|powershell|node:|npm:|ok - |FAIL|e2e|Warning)|EPERM|EACCES|EIO|SKIP" } | Write-Host
+if ($log[0] -notmatch "admin=False" -or $log[0] -notmatch "symlink: EPERM" -or $log[0] -notmatch "policy=$Policy") { throw "The restricted environment was not reproduced: $($log[0])" }
 if ($log[-1] -ne "RESULT build=0 e2e=0") { throw "Failed as a standard user: $($log[-1])" }

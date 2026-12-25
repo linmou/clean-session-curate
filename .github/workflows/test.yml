@@ -23,6 +23,10 @@ jobs:
       - run: npm test
 
   windows-standard-user:
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [Restricted, RemoteSigned]
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -31,4 +35,4 @@ jobs:
         with:
           node-version: 20
       - shell: pwsh
-        run: .github/scripts/windows_standard_user.ps1 -Source $env:GITHUB_WORKSPACE
+        run: .github/scripts/windows_standard_user.ps1 -Source $env:GITHUB_WORKSPACE -Policy ${{ matrix.policy }}
