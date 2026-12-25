@@ -1,12 +1,12 @@
 // Tests scripts/platform.mjs for entry-point detection, and that chunk_for_hunter.mjs runs from any install path.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { linkDenial } from "./support.mjs";
+import { copyFolder, linkDenial } from "./support.mjs";
 
 const scripts = dirname(fileURLToPath(new URL("../scripts/chunk_for_hunter.mjs", import.meta.url)));
 
@@ -16,7 +16,7 @@ test("chunk CLI writes shards from paths with spaces and CJK characters, and thr
     const skill = join(work, "技能 folder #1");
     const alias = join(work, "alias");
     const input = join(work, "in");
-    cpSync(scripts, join(skill, "scripts"), { recursive: true });
+    copyFolder(scripts, join(skill, "scripts"));
     mkdirSync(input);
     writeFileSync(join(input, "claude_001.jsonl"), `${JSON.stringify({ msg: "hello" })}\r\n`);
     const denied = linkDenial(skill, alias, "dir");

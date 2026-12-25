@@ -6,6 +6,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import test from "node:test";
+import { copyFolder } from "./support.mjs";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../scripts/prepare_environment.mjs", import.meta.url));
@@ -16,7 +17,7 @@ function fixture() {
   const scriptsDir = join(root, "scripts");
   cpSync(join(skillDir, "package-lock.json"), join(root, "package-lock.json"));
   cpSync(join(skillDir, "package.json"), join(root, "package.json"));
-  cpSync(dirname(script), scriptsDir, { recursive: true });
+  copyFolder(dirname(script), scriptsDir);
   return { root, script: join(scriptsDir, basename(script)) };
 }
 

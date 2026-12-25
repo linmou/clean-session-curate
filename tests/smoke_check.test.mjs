@@ -1,11 +1,12 @@
 // Tests scripts/smoke_check.mjs as the end-user gate: it passes on a working install and blocks on a privacy failure.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { copyFolder } from "./support.mjs";
 
 const scripts = dirname(fileURLToPath(new URL("../scripts/smoke_check.mjs", import.meta.url)));
 
@@ -34,7 +35,7 @@ for (const [name, stub, step] of [
 ]) {
   test(`smoke check fails when ${name} does not do its job`, () => withWork((work) => {
     const copy = join(work, "scripts");
-    cpSync(scripts, copy, { recursive: true });
+    copyFolder(scripts, copy);
     writeFileSync(join(copy, name), stub);
     const result = smoke(copy, work);
     assert.equal(result.status, 1);
