@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Package validated cleaned-session exports with the operating system's native ZIP tooling.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { targetMatcher } from "./path_forms.mjs";
+import { readText } from "./platform.mjs";
 
 function optionValue(name) {
   const index = process.argv.indexOf(name);
@@ -19,18 +21,11 @@ function parseExport(name, content) {
   return content.split(/\r?\n/).filter((line) => line.trim()).map((line) => JSON.parse(line));
 }
 
-function pathVariants(root) {
-  return [...new Set([root, root.replaceAll("/", "\\"), root.replaceAll("\\", "/")])];
-}
-
-function containsPath(value, paths) {
-  if (typeof value === "string") {
-    const candidate = process.platform === "win32" ? value.toLowerCase() : value;
-    return paths.some((path) => candidate.includes(process.platform === "win32" ? path.toLowerCase() : path));
-  }
-  if (Array.isArray(value)) return value.some((item) => containsPath(item, paths));
+function containsPath(value, target) {
+  if (typeof value === "string") return target.found(value);
+  if (Array.isArray(value)) return value.some((item) => containsPath(item, target));
   if (!value || typeof value !== "object") return false;
-  return Object.entries(value).some(([key, item]) => containsPath(key, paths) || containsPath(item, paths));
+  return Object.entries(value).some(([key, item]) => target.found(key) || containsPath(item, target));
 }
 
 function validateSequences(exports) {
@@ -51,12 +46,12 @@ function validatedMembers(exportDir, root) {
   const exports = names.filter((name) => /^[a-z0-9-]+_\d{3}\.jsonl?$/i.test(name));
   if (!names.includes("manifest.json") || names.length !== exports.length + 1) throw new Error("The export directory contains an unexpected file.");
   validateSequences(exports);
-  const paths = pathVariants(root);
+  const target = targetMatcher([root]);
   for (const name of exports) {
-    const content = readFileSync(join(exportDir, name), "utf8");
-    if (containsPath(parseExport(name, content), paths)) throw new Error("Repository path remains in an export.");
+    const content = readText(join(exportDir, name));
+    if (containsPath(parseExport(name, content), target)) throw new Error("Repository path remains in an export.");
   }
-  const manifest = JSON.parse(readFileSync(join(exportDir, "manifest.json"), "utf8"));
+  const manifest = JSON.parse(readText(join(exportDir, "manifest.json")));
   const count = Object.values(manifest.agents ?? {}).reduce((sum, value) => sum + value, 0);
   if (manifest.format_version !== 2 || manifest.session_count !== exports.length || count !== manifest.session_count || typeof manifest.ux_language !== "string") {
     throw new Error("The export manifest is inconsistent.");

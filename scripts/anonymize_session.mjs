@@ -2,8 +2,10 @@
 // Non-interactive, URL-guarded, array-safe session anonymizer + AST-level Stage-2 scrubber
 // with Dynamic Local Profile and strict rule ordering (structured URIs before generic emails).
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { extname } from "node:path";
+import { pathRules, windowsHomeRules } from "./path_forms.mjs";
+import { readText } from "./platform.mjs";
 
 const GENERIC_DENYLIST = new Set([
   "admin", "root", "user", "dev", "ubuntu", "ec2-user",
@@ -27,6 +29,10 @@ function escapeRe(s) {
 
 function buildStage2Rules(profile) {
   const rules = [
+    // 0. Known folders, then any Windows home, before other rules can split a path at a space
+    ...pathRules(profile?.targetRoot, "giu").map((re) => [re, "/project"]),
+    ...pathRules(profile?.home, "giu").map((re) => [re, "/home/user"]),
+    ...windowsHomeRules(),
     // 1. Structured URIs & git-SSH FIRST (before generic email regex to prevent partial-leak collisions!)
     [/(https?:\/\/)[^\/\s:@]+:[^\/\s@]+@[^\s"'<>)\]]+/gi, "$1[REDACTED]@example.com/repo.git"],
     [/git@[A-Za-z0-9.-]+:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?/g, "ssh://git.example/user/repo-1.git"],
@@ -87,11 +93,9 @@ function buildStage2Rules(profile) {
     [/\b(git\s+(?:show|checkout|cherry-pick|revert|reset\s+--hard)\s+)[0-9a-f]{7,40}\b/gi, "$10000000"],
     // 7. Non-loopback IPv4 addresses (private RFC-1918 + public IPs, preserving 127.0.0.1 and 0.0.0.0)
     [/\b(?!(?:127\.0\.0\.1|0\.0\.0\.0)\b)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, "10.0.0.1"],
-    // 8. Generic OS home / WSL / UNC paths (case-insensitive for Windows)
-    [/\/mnt\/[a-z]\/Users\/[A-Za-z0-9._-]+/gi, "/mnt/c/Users/user"],
+    // 8. Generic POSIX home / UNC paths (Windows homes are handled first, in step 0)
     [/\/(?:home|Users)\/[A-Za-z0-9._-]+/g, "/home/user"],
-    [/[A-Za-z]:\\Users\\[A-Za-z0-9._-]+(?:\\[^\s"'<>)\]]*)?/gi, "/home/user/file"],
-    [/\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._$-]+(?:\\[^\s"'<>)\]]*)?/g, "/network/share/file"],
+    [/\\\\[A-Za-z0-9._$-]+\\[A-Za-z0-9._$-]+(?:\\[^\s"'<>)\]]*)?/g, "/network/share/file"],
   ];
 
   // Dynamic Local Profile (workspace + OS metadata, guarded against generic words)
@@ -109,7 +113,8 @@ function buildStage2Rules(profile) {
       const variants = [...new Set([profile.home, profile.home.replaceAll("/", "\\"), profile.home.replaceAll("\\", "/")])].sort((a, b) => b.length - a.length);
       for (const v of variants) rules.push([new RegExp(escapeRe(v), "gi"), "/home/user"]);
     }
-    if (profile.gitUserName && profile.gitUserName.length >= 3) {
+    // Two characters are a complete Chinese name, but too ambiguous in Latin script.
+    if (profile.gitUserName && profile.gitUserName.length >= (/\p{Script=Han}/u.test(profile.gitUserName) ? 2 : 3)) {
       rules.push([new RegExp(escapeRe(profile.gitUserName), "gi"), "[REDACTED_NAME]"]);
       if (profile.gitUserName.includes(" ")) {
         rules.push([new RegExp(profile.gitUserName.trim().split(/\s+/).map(escapeRe).join("[._\\s-]"), "gi"), "[REDACTED_NAME]"]);
@@ -137,8 +142,9 @@ function buildStage2Rules(profile) {
     if (profile.gitRemoteRepo && profile.gitRemoteRepo.length >= 5 && !GENERIC_DENYLIST.has(profile.gitRemoteRepo.toLowerCase())) {
       rules.push([new RegExp(`\\b${escapeRe(profile.gitRemoteRepo)}(?:-[a-z0-9_-]+)?\\b`, "gi"), "project-repo"]);
     }
-    if (profile.user && profile.user.length >= 4 && !GENERIC_DENYLIST.has(profile.user.toLowerCase())) {
-      rules.push([new RegExp(`(?<=\\/|\\\\|@)${escapeRe(profile.user)}(?=\\/|\\\\|\\b)`, "gi"), "user"]);
+    const user = profile.user || profile.home?.split(/[\\/]+/).filter(Boolean).pop();
+    if (user && user.length >= 4 && !GENERIC_DENYLIST.has(user.toLowerCase())) {
+      rules.push([new RegExp(`(?<=\\/|\\\\|@)${escapeRe(user)}(?=\\/|\\\\|\\b)`, "gi"), "user"]);
     }
   }
   return rules;
@@ -290,10 +296,10 @@ function main() {
   const profilePath = optionValue("--profile");
   const termsPath = optionValue("--terms");
   if (!input || !output) throw new Error("Usage: anonymize_session.mjs --input <in.jsonl> --output <out.jsonl> [--profile <profile.json>] [--terms <terms.json>]");
-  const profile = profilePath ? JSON.parse(readFileSync(profilePath, "utf8")) : null;
-  const termsDoc = termsPath ? JSON.parse(readFileSync(termsPath, "utf8")) : null;
+  const profile = profilePath ? JSON.parse(readText(profilePath)) : null;
+  const termsDoc = termsPath ? JSON.parse(readText(termsPath)) : null;
   const extraTerms = Array.isArray(termsDoc) ? termsDoc : termsDoc?.terms ?? [];
-  const cleaned = anonymizeAndScrub(readFileSync(input, "utf8"), profile, extraTerms);
+  const cleaned = anonymizeAndScrub(readText(input), profile, extraTerms);
   writeFileSync(output, cleaned);
 }
 

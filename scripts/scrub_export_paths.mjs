@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Structurally remove the target repository path from completed Capsule exports.
-import { readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { targetMatcher } from "./path_forms.mjs";
+import { readText } from "./platform.mjs";
 
 function optionValue(name) {
   const index = process.argv.indexOf(name);
@@ -10,37 +12,18 @@ function optionValue(name) {
   return value;
 }
 
-function variants(roots) {
-  return [...new Set(roots.flatMap((root) => [root, root.replaceAll("/", "\\"), root.replaceAll("\\", "/")]))].sort((a, b) => b.length - a.length);
-}
-
-function replaceString(value, paths) {
-  for (const path of paths) {
-    if (process.platform === "win32") {
-      const expression = new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-      value = value.replace(expression, "/project");
-    } else {
-      value = value.split(path).join("/project");
-    }
-  }
-  return value;
-}
-
-function replace(value, paths) {
-  if (typeof value === "string") return replaceString(value, paths);
-  if (Array.isArray(value)) return value.map((item) => replace(item, paths));
+function replace(value, target) {
+  if (typeof value === "string") return target.replace(value);
+  if (Array.isArray(value)) return value.map((item) => replace(item, target));
   if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [replaceString(key, paths), replace(item, paths)]));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [target.replace(key), replace(item, target)]));
 }
 
-function containsPath(value, paths) {
-  if (typeof value === "string") {
-    const candidate = process.platform === "win32" ? value.toLowerCase() : value;
-    return paths.some((path) => candidate.includes(process.platform === "win32" ? path.toLowerCase() : path));
-  }
-  if (Array.isArray(value)) return value.some((item) => containsPath(item, paths));
+function containsPath(value, target) {
+  if (typeof value === "string") return target.found(value);
+  if (Array.isArray(value)) return value.some((item) => containsPath(item, target));
   if (!value || typeof value !== "object") return false;
-  return Object.entries(value).some(([key, item]) => containsPath(key, paths) || containsPath(item, paths));
+  return Object.entries(value).some(([key, item]) => target.found(key) || containsPath(item, target));
 }
 
 function parse(path, content) {
@@ -50,11 +33,11 @@ function parse(path, content) {
   return { jsonl: true, value: values };
 }
 
-function serialize(parsed, paths) {
-  const value = replace(parsed.value, paths);
+function serialize(parsed, target) {
+  const value = replace(parsed.value, target);
   const output = parsed.jsonl ? `${value.map((entry) => JSON.stringify(entry)).join("\n")}\n` : JSON.stringify(value);
   const decoded = parse(parsed.jsonl ? "output.jsonl" : "output.json", output);
-  if (containsPath(decoded.value, paths)) throw new Error("Repository path remains after scrubbing.");
+  if (containsPath(decoded.value, target)) throw new Error("Repository path remains after scrubbing.");
   return output;
 }
 
@@ -66,14 +49,14 @@ function main() {
   const root = resolve(rootValue);
   const exportDir = resolve(exportValue);
   if (!statSync(exportDir).isDirectory()) throw new Error("Export directory must exist.");
-  const paths = variants([root, realpathSync.native(root)]);
+  const target = targetMatcher([...new Set([root, realpathSync.native(root)])]);
   const staged = readdirSync(exportDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.jsonl?$/i.test(entry.name))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((entry) => {
       const path = join(exportDir, entry.name);
-      const original = readFileSync(path, "utf8");
-      return { path, original, output: serialize(parse(path, original), paths) };
+      const original = readText(path);
+      return { path, original, output: serialize(parse(path, original), target) };
     });
   for (const entry of staged) if (entry.output !== entry.original) writeFileSync(entry.path, entry.output);
   process.stdout.write(`${JSON.stringify({ files: staged.length, changed: staged.filter((entry) => entry.output !== entry.original).length, replacement: "/project" })}\n`);
