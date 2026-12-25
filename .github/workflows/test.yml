@@ -21,3 +21,14 @@ jobs:
       # The end-user gate from a fresh checkout, then the full development suite.
       - run: npm run build
       - run: npm test
+
+  windows-standard-user:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - shell: pwsh
+        run: .github/scripts/windows_standard_user.ps1 -Source $env:GITHUB_WORKSPACE
